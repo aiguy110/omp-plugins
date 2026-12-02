@@ -1,21 +1,25 @@
 /**
  * self-compact: lets the agent compact its own context at natural
  * breakpoints, and nudges it toward doing so once usage crosses configured
- * soft breakpoints. Compaction itself is omp's own (`ctx.compact()`), so the
- * configured `compaction.methodOrder`, thresholds, and auto-compaction backstop
- * stay untouched.
+ * soft breakpoints. Thresholds come from tiers keyed by the model's context
+ * window. Compaction itself is omp's own (`ctx.compact()`), so the configured
+ * `compaction.methodOrder`, thresholds, and auto-compaction backstop stay untouched.
  */
 import * as path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { getPluginSettings } from "@oh-my-pi/pi-coding-agent/extensibility/plugins";
 import {
-	type BreakpointSettings,
 	BreakpointTracker,
 	formatPercent,
+	formatTokens,
 	isCancelledCompactionError,
 	isNoOpCompactionError,
+	type ResolvedThresholds,
 	render,
 	resolveSettings,
+	resolveThresholds,
+	type SelfCompactSettings,
+	WINDOW_CAP,
 } from "./core";
 
 const HANDOFF_TYPE = "self-compact-handoff";
@@ -42,9 +46,22 @@ function text(value: string) {
 	return { content: [{ type: "text" as const, text: value }], details: {} };
 }
 
+/** Context usage plus the thresholds of the tier matching the current model's window. */
+interface Measurement {
+	tokens: number;
+	contextWindow: number;
+	percent: number;
+	thresholds: ResolvedThresholds;
+}
+
+/** "128k (12.8%)" */
+function describe(tokens: number, contextWindow: number): string {
+	return `${formatTokens(tokens)} (${formatPercent((tokens / contextWindow) * 100)})`;
+}
+
 interface PendingCompaction {
 	note: string;
-	beforePercent: number;
+	before: string;
 }
 
 export default async function selfCompact(pi: ExtensionAPI) {
@@ -54,24 +71,36 @@ export default async function selfCompact(pi: ExtensionAPI) {
 		Bun.file(path.join(import.meta.dir, "package.json")).json() as Promise<{ name: string }>,
 	]);
 
-	let settings: BreakpointSettings = resolveSettings(undefined);
+	let settings: SelfCompactSettings = resolveSettings(undefined).settings;
+	let reportedError: string | undefined;
 	const refreshSettings = async (cwd: string) => {
 		try {
-			settings = resolveSettings(await getPluginSettings(pkg.name, cwd));
+			const resolved = resolveSettings(await getPluginSettings(pkg.name, cwd));
+			settings = resolved.settings;
+			if (resolved.error && resolved.error !== reportedError) pi.logger.warn(`self-compact: ${resolved.error}`);
+			reportedError = resolved.error;
 		} catch (error) {
-			pi.logger.warn("self-compact: failed to read plugin settings; using defaults", { error });
+			pi.logger.warn("self-compact: failed to read plugin settings; keeping previous values", { error });
 		}
 	};
-	// Prime from the process cwd so the tool description shows the configured minimum.
 	await refreshSettings(process.cwd());
 
 	const tracker = new BreakpointTracker();
+	const cappedWindows = new Set<number>();
 	let pending: PendingCompaction | undefined;
 
 	const enabledFor = (ctx: ExtensionContext) => ctx.agent.kind === "main" || settings.includeSubagents;
-	const usagePercent = (ctx: ExtensionContext): number | undefined => {
+	const measure = (ctx: ExtensionContext): Measurement | undefined => {
 		const usage = ctx.getContextUsage();
-		return usage && usage.contextWindow > 0 ? usage.percent : undefined;
+		if (!usage || usage.contextWindow <= 0) return undefined;
+		const thresholds = resolveThresholds(settings.tiers, usage.contextWindow);
+		if (thresholds.capped && !cappedWindows.has(usage.contextWindow)) {
+			cappedWindows.add(usage.contextWindow);
+			pi.logger.warn(
+				`self-compact: thresholds above ${WINDOW_CAP * 100}% of a ${formatTokens(usage.contextWindow)} window were capped`,
+			);
+		}
+		return { tokens: usage.tokens, contextWindow: usage.contextWindow, percent: usage.percent, thresholds };
 	};
 
 	const deliverNote = (template: string, vars: Record<string, string>, triggerTurn: boolean) => {
@@ -96,15 +125,16 @@ export default async function selfCompact(pi: ExtensionAPI) {
 		loadMode: "essential",
 		approval: "read",
 		async execute(_toolCallId, _params, _signal, _onUpdate, ctx) {
-			const usage = ctx.getContextUsage();
+			const m = measure(ctx);
+			if (!m) return text("Context usage is unknown for this model.");
 			const report = {
-				tokens: usage?.tokens ?? null,
-				contextWindow: usage?.contextWindow ?? null,
-				percent: usage && usage.contextWindow > 0 ? Math.round(usage.percent * 10) / 10 : null,
-				softBreakpoints: settings.softBreakpoints,
-				selfCompactMinPercent: settings.minPercent,
-				selfCompactAllowed:
-					enabledFor(ctx) && usage !== undefined && usage.contextWindow > 0 && usage.percent >= settings.minPercent,
+				tokens: m.tokens,
+				contextWindow: m.contextWindow,
+				percent: Math.round(m.percent * 10) / 10,
+				tierForWindowsFrom: m.thresholds.tier.minWindow,
+				softBreakpointTokens: m.thresholds.breakpoints,
+				selfCompactMinTokens: m.thresholds.minTokens,
+				selfCompactAllowed: enabledFor(ctx) && m.tokens >= m.thresholds.minTokens,
 			};
 			return text(JSON.stringify(report, null, 2));
 		},
@@ -113,7 +143,7 @@ export default async function selfCompact(pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "self_compact",
 		label: "Self Compact",
-		description: render(prompts.selfCompactTool, { minPercent: settings.minPercent }),
+		description: render(prompts.selfCompactTool, {}),
 		parameters: z.object({
 			note_to_self: z
 				.string()
@@ -125,14 +155,19 @@ export default async function selfCompact(pi: ExtensionAPI) {
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
 			if (!enabledFor(ctx)) return text("self_compact is disabled for subagents.");
 			if (pending) return text("A self_compact is already in progress.");
-			const percent = usagePercent(ctx);
-			if (percent === undefined) return text("Not compacted: context usage is unknown for this model.");
-			if (percent < settings.minPercent) {
-				return text(render(prompts.refused, { percent: formatPercent(percent), minPercent: settings.minPercent }));
+			const m = measure(ctx);
+			if (!m) return text("Not compacted: context usage is unknown for this model.");
+			if (m.tokens < m.thresholds.minTokens) {
+				return text(
+					render(prompts.refused, {
+						usage: describe(m.tokens, m.contextWindow),
+						min: describe(m.thresholds.minTokens, m.contextWindow),
+					}),
+				);
 			}
 
 			const note = params.note_to_self.trim();
-			pending = { note, beforePercent: percent };
+			pending = { note, before: describe(m.tokens, m.contextWindow) };
 			// Not awaited: compaction aborts this very turn and waits for it to unwind.
 			// The returned promise rejects on failure (and on no-ops), so it must be caught.
 			ctx.compact().catch(error => {
@@ -142,8 +177,7 @@ export default async function selfCompact(pi: ExtensionAPI) {
 				const message = error instanceof Error ? error.message : String(error);
 				if (isNoOpCompactionError(message)) {
 					// omp resumes the turn after a no-op; the note rides along with it.
-					const now = formatPercent(usagePercent(ctx) ?? current.beforePercent);
-					deliverNote(prompts.handoffNoOp, { now, note: current.note }, false);
+					deliverNote(prompts.handoffNoOp, { now: current.before, note: current.note }, false);
 					return;
 				}
 				// A user interrupt hands control back; keep the note for their next prompt.
@@ -164,17 +198,23 @@ export default async function selfCompact(pi: ExtensionAPI) {
 		const current = pending;
 		pending = undefined;
 		if (!current) return;
-		const after = formatPercent(usagePercent(ctx) ?? 0);
+		const m = measure(ctx);
+		const after = m ? describe(m.tokens, m.contextWindow) : "unknown";
 		// nextTurn without triggerTurn: lands in context ahead of omp's auto-continue resume.
-		deliverNote(prompts.handoff, { before: formatPercent(current.beforePercent), after, note: current.note }, false);
+		deliverNote(prompts.handoff, { before: current.before, after, note: current.note }, false);
 	});
 
 	pi.on("tool_result", async (event, ctx) => {
 		if (pending || NUDGE_SOURCES.has(event.toolName) || !enabledFor(ctx)) return undefined;
-		const percent = usagePercent(ctx);
-		if (percent === undefined) return undefined;
-		const breakpoint = tracker.update(percent, settings.softBreakpoints);
+		const m = measure(ctx);
+		if (!m) return undefined;
+		const breakpoint = tracker.update(m.tokens, m.thresholds.breakpoints);
 		if (breakpoint === undefined) return undefined;
-		return { additionalContext: render(prompts.nudge, { percent: formatPercent(percent), breakpoint }) };
+		return {
+			additionalContext: render(prompts.nudge, {
+				usage: describe(m.tokens, m.contextWindow),
+				breakpoint: formatTokens(breakpoint),
+			}),
+		};
 	});
 }

@@ -1,1 +1,1 @@
-Report current context usage: tokens used, context window, percent used, the soft breakpoints, and the minimum usage at which `self_compact` is allowed. Cheap; use it when deciding whether to call `self_compact`.
+Report current context usage: tokens used, context window, percent used, the soft breakpoints in tokens for this model's window, and the minimum token count at which `self_compact` is allowed. Cheap; use it when deciding whether to call `self_compact`.

@@ -1,1 +1,1 @@
-Not compacted: context is at {{percent}} of the window, below the {{minPercent}}% minimum for `self_compact`. Keep working; you will be nudged when compaction is worthwhile.
+Not compacted: context is at {{usage}} of the window, below the {{min}} minimum for `self_compact` on this model. Keep working; you will be nudged when compaction is worthwhile.
