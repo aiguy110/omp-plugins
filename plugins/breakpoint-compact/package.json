@@ -1,0 +1,37 @@
+{
+	"name": "omp-breakpoint-compact",
+	"version": "0.1.0",
+	"description": "Lets the omp agent compact its own context at natural breakpoints, with soft-breakpoint nudges.",
+	"type": "module",
+	"license": "MIT",
+	"files": [
+		"index.ts",
+		"core.ts",
+		"prompts",
+		"README.md"
+	],
+	"omp": {
+		"extensions": [
+			"./index.ts"
+		],
+		"settings": {
+			"softBreakpoints": {
+				"type": "string",
+				"default": "50,65,80",
+				"description": "Comma-separated context-usage percentages; crossing each nudges the agent once to self_compact at its next natural breakpoint."
+			},
+			"minPercent": {
+				"type": "number",
+				"default": 35,
+				"min": 0,
+				"max": 99,
+				"description": "self_compact refuses below this context-usage percentage."
+			},
+			"includeSubagents": {
+				"type": "boolean",
+				"default": false,
+				"description": "Also nudge subagents and let them call self_compact."
+			}
+		}
+	}
+}
