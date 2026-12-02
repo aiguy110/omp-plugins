@@ -1,5 +1,5 @@
 /**
- * Pure logic for breakpoint-compact: settings resolution, breakpoint tracking,
+ * Pure logic for self-compact: settings resolution, breakpoint tracking,
  * and template rendering. No omp imports, so it is testable in isolation.
  */
 

@@ -1,5 +1,5 @@
 {
-	"name": "omp-breakpoint-compact",
+	"name": "omp-self-compact",
 	"version": "0.1.0",
 	"description": "Lets the omp agent compact its own context at natural breakpoints, with soft-breakpoint nudges.",
 	"type": "module",

@@ -1,4 +1,4 @@
-# breakpoint-compact
+# self-compact
 
 An [omp](https://github.com/can1357/oh-my-pi) extension that lets the agent compact its own context at natural breakpoints, and nudges it to do so once context usage crosses configurable soft breakpoints.
 
@@ -17,7 +17,7 @@ Each time context usage first crosses a breakpoint, the next tool result carries
 
 ```sh
 omp plugin marketplace add aiguy110/omp-plugins
-omp plugin install breakpoint-compact@aiguy110
+omp plugin install self-compact@aiguy110
 ```
 
 Restart omp sessions after installing. For automatic upgrades, set `marketplace.autoUpdate: auto` in `~/.omp/agent/config.yml`.
@@ -31,8 +31,8 @@ Restart omp sessions after installing. For automatic upgrades, set `marketplace.
 | `includeSubagents` | `false` | Also nudge subagents and let them call `self_compact`. |
 
 ```sh
-omp plugin config set omp-breakpoint-compact softBreakpoints "40,60,75"
-omp plugin config list omp-breakpoint-compact
+omp plugin config set omp-self-compact softBreakpoints "40,60,75"
+omp plugin config list omp-self-compact
 ```
 
 Settings are re-read at every turn start.
@@ -40,6 +40,6 @@ Settings are re-read at every turn start.
 ## Development
 
 ```sh
-bun test plugins/breakpoint-compact
-omp -e ./plugins/breakpoint-compact   # load from a checkout without installing
+bun test plugins/self-compact
+omp -e ./plugins/self-compact   # load from a checkout without installing
 ```

@@ -1,5 +1,5 @@
 /**
- * breakpoint-compact: lets the agent compact its own context at natural
+ * self-compact: lets the agent compact its own context at natural
  * breakpoints, and nudges it toward doing so once usage crosses configured
  * soft breakpoints. Compaction itself is omp's own (`ctx.compact()`), so the
  * configured `compaction.methodOrder`, thresholds, and auto-compaction backstop
@@ -18,7 +18,7 @@ import {
 	resolveSettings,
 } from "./core";
 
-const HANDOFF_TYPE = "breakpoint-compact-handoff";
+const HANDOFF_TYPE = "self-compact-handoff";
 const NUDGE_SOURCES = new Set(["self_compact", "view_context"]);
 
 async function loadPrompts() {
@@ -47,7 +47,7 @@ interface PendingCompaction {
 	beforePercent: number;
 }
 
-export default async function breakpointCompact(pi: ExtensionAPI) {
+export default async function selfCompact(pi: ExtensionAPI) {
 	const z = pi.zod;
 	const [prompts, pkg] = await Promise.all([
 		loadPrompts(),
@@ -59,7 +59,7 @@ export default async function breakpointCompact(pi: ExtensionAPI) {
 		try {
 			settings = resolveSettings(await getPluginSettings(pkg.name, cwd));
 		} catch (error) {
-			pi.logger.warn("breakpoint-compact: failed to read plugin settings; using defaults", { error });
+			pi.logger.warn("self-compact: failed to read plugin settings; using defaults", { error });
 		}
 	};
 	// Prime from the process cwd so the tool description shows the configured minimum.

@@ -1,0 +1,1 @@
+[self-compact] Context is at {{percent}} of the window (soft breakpoint {{breakpoint}}%). At your next natural breakpoint (finished subtask, landed commit, topic switch), call `self_compact` with a thorough `note_to_self`. Do not interrupt work in progress for this; finish the current step first.
