@@ -23,7 +23,7 @@ const NUDGE_SOURCES = new Set(["self_compact", "view_context"]);
 
 async function loadPrompts() {
 	const read = (name: string) => Bun.file(path.join(import.meta.dir, "prompts", name)).text();
-	const [selfCompactTool, viewContextTool, nudge, refused, started, handoff, failed, summaryContext] =
+	const [selfCompactTool, viewContextTool, nudge, refused, started, handoff, handoffNoOp, failed, summaryContext] =
 		await Promise.all([
 			read("self-compact-tool.md"),
 			read("view-context-tool.md"),
@@ -31,10 +31,11 @@ async function loadPrompts() {
 			read("refused.md"),
 			read("started.md"),
 			read("handoff.md"),
+			read("handoff-noop.md"),
 			read("failed.md"),
 			read("summary-context.md"),
 		]);
-	return { selfCompactTool, viewContextTool, nudge, refused, started, handoff, failed, summaryContext };
+	return { selfCompactTool, viewContextTool, nudge, refused, started, handoff, handoffNoOp, failed, summaryContext };
 }
 
 function text(value: string) {
@@ -133,22 +134,20 @@ export default async function breakpointCompact(pi: ExtensionAPI) {
 			const note = params.note_to_self.trim();
 			pending = { note, beforePercent: percent };
 			// Not awaited: compaction aborts this very turn and waits for it to unwind.
-			void ctx.compact({
-				onError: error => {
-					const current = pending;
-					pending = undefined;
-					if (!current) return;
-					const message = error instanceof Error ? error.message : String(error);
-					if (isNoOpCompactionError(message)) {
-						// omp resumes the turn after a no-op; the note rides along with it.
-						const after = formatPercent(usagePercent(ctx) ?? current.beforePercent);
-						deliverNote(prompts.handoff, { before: formatPercent(current.beforePercent), after, note: current.note }, false);
-						return;
-					}
-					// A user interrupt hands control back; keep the note for their next prompt.
-					const cancelled = isCancelledCompactionError(message);
-					deliverNote(prompts.failed, { error: message, note: current.note }, !cancelled);
-				},
+			// The returned promise rejects on failure (and on no-ops), so it must be caught.
+			ctx.compact().catch(error => {
+				const current = pending;
+				pending = undefined;
+				if (!current) return;
+				const message = error instanceof Error ? error.message : String(error);
+				if (isNoOpCompactionError(message)) {
+					// omp resumes the turn after a no-op; the note rides along with it.
+					const now = formatPercent(usagePercent(ctx) ?? current.beforePercent);
+					deliverNote(prompts.handoffNoOp, { now, note: current.note }, false);
+					return;
+				}
+				// A user interrupt hands control back; keep the note for their next prompt.
+				deliverNote(prompts.failed, { error: message, note: current.note }, !isCancelledCompactionError(message));
 			});
 			return text(render(prompts.started, {}));
 		},
