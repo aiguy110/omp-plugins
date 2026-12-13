@@ -13,6 +13,8 @@ Compaction itself is omp's own (`ctx.compact()`): your `compaction.methodOrder`,
 
 Each time context usage first crosses a breakpoint, the next tool result carries a one-time nudge asking the agent to `self_compact` at its next natural breakpoint. A breakpoint re-arms once usage falls back below it (after any compaction or shake).
 
+On omp builds with `pi.setContextMarkers` (currently the [Tandem fork](https://github.com/aiguy110/oh-my-pi/tree/tandem)), the soft breakpoints and the `self_compact` minimum are also published as context markers, which ACP clients such as Tandem draw on their context usage gauge. Other omp builds skip this.
+
 ## Install
 
 ```sh

@@ -1,6 +1,6 @@
 {
 	"name": "omp-self-compact",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"description": "Lets the omp agent compact its own context at natural breakpoints, with soft-breakpoint nudges.",
 	"type": "module",
 	"license": "MIT",

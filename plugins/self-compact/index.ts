@@ -64,6 +64,15 @@ interface PendingCompaction {
 	before: string;
 }
 
+interface ContextMarker {
+	tokens: number;
+	kind: string;
+	label?: string;
+}
+
+/** `pi.setContextMarkers` exists only on omp builds that draw extension markers on context gauges. */
+type MarkerAPI = ExtensionAPI & { setContextMarkers?: (markers: readonly ContextMarker[] | undefined) => void };
+
 export default async function selfCompact(pi: ExtensionAPI) {
 	const z = pi.zod;
 	const [prompts, pkg] = await Promise.all([
@@ -110,11 +119,32 @@ export default async function selfCompact(pi: ExtensionAPI) {
 		);
 	};
 
+	// Hosts with a context gauge (e.g. Tandem over ACP) mark this model's thresholds.
+	const { setContextMarkers } = pi as MarkerAPI;
+	const publishMarkers = (ctx: ExtensionContext) => {
+		if (!setContextMarkers) return;
+		const contextWindow = ctx.getContextUsage()?.contextWindow ?? ctx.model?.contextWindow ?? 0;
+		if (!enabledFor(ctx) || contextWindow <= 0) {
+			setContextMarkers(undefined);
+			return;
+		}
+		const { breakpoints, minTokens } = resolveThresholds(settings.tiers, contextWindow);
+		const markers: ContextMarker[] = breakpoints.map(tokens => ({
+			tokens,
+			kind: "soft_breakpoint",
+			label: "self-compact soft breakpoint",
+		}));
+		if (minTokens > 0) markers.unshift({ tokens: minTokens, kind: "self_compact_min", label: "self_compact allowed" });
+		setContextMarkers(markers.filter(marker => marker.tokens > 0));
+	};
+
 	pi.on("session_start", async (_event, ctx) => {
 		await refreshSettings(ctx.cwd);
+		publishMarkers(ctx);
 	});
 	pi.on("turn_start", async (_event, ctx) => {
 		await refreshSettings(ctx.cwd);
+		publishMarkers(ctx);
 	});
 
 	pi.registerTool({
