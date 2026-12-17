@@ -15,6 +15,14 @@
 			"description": "Lets the omp agent compact its own context at natural breakpoints, with soft-breakpoint nudges.",
 			"category": "productivity",
 			"homepage": "https://github.com/aiguy110/omp-plugins/tree/main/plugins/self-compact"
+		},
+		{
+			"name": "bore-llama-swap",
+			"source": "./plugins/bore-llama-swap",
+			"version": "0.1.0",
+			"description": "Registers the bore-llama-swap provider with models discovered live from the llama-swap server on bore.",
+			"category": "productivity",
+			"homepage": "https://github.com/aiguy110/omp-plugins/tree/main/plugins/bore-llama-swap"
 		}
 	]
 }

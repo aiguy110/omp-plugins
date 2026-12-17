@@ -1,0 +1,16 @@
+{
+	"name": "omp-bore-llama-swap",
+	"version": "0.1.0",
+	"description": "Registers the bore-llama-swap provider with models discovered live from the llama-swap server on bore.",
+	"type": "module",
+	"license": "MIT",
+	"files": [
+		"index.ts",
+		"README.md"
+	],
+	"omp": {
+		"extensions": [
+			"./index.ts"
+		]
+	}
+}
